@@ -1,6 +1,6 @@
 # 0036 - Entry Payload Keys Are Field Names
 
-**Status:** Proposed
+**Status:** Accepted
 **Created:** 2026-08-22
 
 ## Context
