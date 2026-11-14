@@ -51,22 +51,40 @@ Six rules are binding on the implementation.
 
 `get()` strips the deleted key from the payload, so it agrees with `read()` for the whole window. **The JSON export artifact does not**, matching the identical ADR 0036 carve-out. It streams the payload as stored, and a JSON consumer sees the residue. A raw `entry_data` dump likewise shows values the API has already stopped serving.
 
-### Relationship to prior ADRs
-
-No `Accepted` ADR is amended. ADR 0009 and ADR 0017 already name field deletion as a slot-eviction trigger and a legal state transition. This ADR supplies the operation they assumed. ADR 0020 is amended in place (it is `Proposed`) to add `delete_started` and `delete_complete` to the `registry` source vocabulary. ADR 0012 is untouched, because deletion never alters page DDL, and a deleted field's column becomes free inventory after the Liberator sweep.
-
 ## Consequences
 
-**Deletion is honest.** After `delete_complete` the field has no registry row, no slot, no checkpoint, and no key in any payload. That is a stronger guarantee than the demote-and-leave workaround it replaces, and it is what makes the definition layer usable behind a UI.
+**Positive:**
 
-**Deletion needs a running Reconciler to finish.** Without one the field stays permanently severed-but-unpurged, meaning invisible through the API, still present in storage, and still holding its name. That is a safe resting state rather than a corrupt one, but it is a new operational dependency on an entry point that a consumer may reasonably expect to be synchronous, and the API documentation has to say so plainly.
+- Deletion is honest. After `delete_complete` the field has no registry row, no slot, no checkpoint, and no key in any payload. That is a stronger guarantee than the demote-and-leave workaround it replaces, and it is what makes the definition layer usable behind a UI.
+- `deleteModel()` gets easier. It inherits the checkpoint guard, the shared tombstoner, and the severance pattern. It still has to settle its own open question, what happens to `entry_data` rows left carrying a dangling `model_id`, which this ADR does not address.
 
-**The name-reuse window is a real cost.** Delete-then-recreate-with-the-same-name, a plausible UI flow, fails with a typed exception until the purge completes. Freeing the name at initiation was considered and rejected, because it would require renaming the field to a sentinel and stashing the real name in `previous_name`, which means "a rename is in flight" to five bridging surfaces and would make them alias the sentinel back.
+**Negative:**
 
-**This is the first place in the engine that deletes from `backfill_checkpoints`.** ADR 0036's `insertOrReset()` rationale rests on the observation that nothing ever did. The rationale survives (the delete repository uses the same upsert, for the failure path), but the invariant does not, and the note in `src/Rename/CLAUDE.md` is corrected accordingly.
+- Deletion needs a running Reconciler to finish. Without one the field stays permanently severed-but-unpurged, meaning invisible through the API, still present in storage, and still holding its name. That is a safe resting state rather than a corrupt one, but it is a new operational dependency on an entry point that a consumer may reasonably expect to be synchronous, and the API documentation has to say so plainly.
+- The name-reuse window is a real cost. Delete-then-recreate-with-the-same-name, a plausible UI flow, fails with a typed exception until the purge completes.
+- This is the first place in the engine that deletes from `backfill_checkpoints`. ADR 0036's `insertOrReset()` rationale rests on the observation that nothing ever did. The rationale survives (the delete repository uses the same upsert, for the failure path), but the invariant does not, and the note in `src/Rename/CLAUDE.md` is corrected accordingly.
+- A fifth Reconciler work source is appended, not inserted. Round-robin order is observable in event streams. Ordering between the backfill sources is immaterial because the cross-guards make them mutually exclusive per field.
+- Returning `false` rather than throwing hides the foreign-tenant case. `deleteField()` reports "nothing to do" for a field that does not exist, belongs to another tenant, or is already being deleted. That is deliberate, matching `deleteEntry()` and the tenant-isolation rule that a caller must not be able to probe another tenant's ids, but it does mean a typo in a field id is silent.
 
-**A fifth Reconciler work source is appended, not inserted.** Round-robin order is observable in event streams. Ordering between the backfill sources is immaterial because the cross-guards make them mutually exclusive per field.
+**Rejected alternatives:**
 
-**`deleteModel()` gets easier.** It inherits the checkpoint guard, the shared tombstoner, and the severance pattern. It still has to settle its own open question, what happens to `entry_data` rows left carrying a dangling `model_id`, which this ADR does not address.
+- Delete only the registry row. The values then stay consumer-visible indefinitely, as they do under the demote-and-leave workaround, so a deletion that stops at the registry does not actually delete anything.
+- Leave a deleted field out of the slot map and rely on that to drop its key. An unmapped key is an unknown key, which ADR 0036 records as stored verbatim, so a client still sending the name would write it back into every new entry and the deletion would never converge. The key is stripped from inbound writes instead.
+- Cancel a running rename or retype when its field is deleted. Both sibling repositories recover the field id by an inner join on a substring of `job_name`, so deleting the field would strand a `running` checkpoint that no worker can claim and no dashboard can explain. The delete is refused instead.
+- Free the field name at initiation. It would require renaming the field to a sentinel and stashing the real name in `previous_name`, which means "a rename is in flight" to five bridging surfaces and would make them alias the sentinel back.
+- Let the get-or-create lookup return the id of a field that is being deleted. Its values are being erased and its row is about to be dropped, so this is a data-loss bug wearing the costume of a convenience.
 
-**Returning `false` rather than throwing hides the foreign-tenant case.** `deleteField()` reports "nothing to do" for a field that does not exist, belongs to another tenant, or is already being deleted. That is deliberate, matching `deleteEntry()` and the tenant-isolation rule that a caller must not be able to probe another tenant's ids, but it does mean a typo in a field id is silent.
+## Related
+
+No `Accepted` ADR is amended.
+
+- ADR `0036`, Entry Payload Keys Are Field Names (records that unknown keys are stored verbatim, which is why a purge is needed, and the one-lifecycle-in-flight rule that this ADR extends from two lifecycles to three)
+- ADR `0009`, Tombstone-Based Slot Eviction (already names field deletion as a slot-eviction trigger, and this ADR supplies the operation it assumed)
+- ADR `0017`, Schema Registry as Coordination Contract (carries `assigned → tombstoned : field deleted` as a legal state transition)
+- ADR `0020`, Structured Logging Mandate (amended in place, since it is `Proposed`, to add `delete_started` and `delete_complete` to the `registry` source vocabulary)
+- ADR `0012`, Immutable Extension Page DDL (untouched, because deletion never alters page DDL, and a deleted field's column becomes free inventory after the Liberator sweep)
+- ADR `0016`, Field Type Change Lifecycle (the retype lifecycle that shares the one-lifecycle guard and the checkpoint table)
+- ADR `0034`, Non-Filterable Fields Are JSON-Only (why deleting a non-filterable field involves no slot, no tombstone and no daemon)
+- ADR `0035`, Usable Capacity Is a Satisfiability Test (the Watcher would provision a page for a field left filterable)
+- ADR `0007`, Write Availability Over Query Completeness (its exhaustion path would reserve a fresh slot for a field left filterable, re-taking the foreign key)
+- ADR `0029`, Liberator Sweep Omits the Tenant Predicate (why the orphaned tombstone stays sweepable, since the Liberator never joins the fields table)
