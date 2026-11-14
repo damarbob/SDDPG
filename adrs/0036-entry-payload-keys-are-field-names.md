@@ -54,3 +54,10 @@ Two rules follow from that window and are binding on the implementation:
 - **A nested envelope, `{"f": {"17": …}, "u": {"unknown": …}}`.** Preserves both the O(1) rename and the unknown-key guarantee, and a rename would finish in one registry write with no window to bridge. The envelope can be hidden behind a translation, so it does not break the consumer contract, but it moves the cost to every read. The point read, the CSV export and the JSON export artifact would translate field ids back to names for each row, the import path would translate the other way, a raw `entry_data` row would no longer be readable without the registry, and every payload already stored would need a one-time rewrite. Rejected because it pays on every read, export and import to optimise an infrequent operator action.
 - **Reject unregistered keys at `write()`.** Would make an id-keyed payload viable by eliminating the unknown-key case. Rejected here because it is a separate decision about write semantics that should be argued on its own merits, not adopted as a side effect of a storage-format change. It would also turn a currently-lossless write path into a rejecting one.
 - **Keep name keys and offer no rename.** The status quo. Rejected because the definition layer is the library's premise, and a schema that can only be appended to is not one a UI can present.
+
+## Related
+
+- ADR `0013`, JSON Payload as System of Record (its completeness premise is why unknown keys are stored verbatim, which rules out id keys)
+- ADR `0009`, Tombstone-Based Slot Eviction (repeats the `JSON_EXTRACT(fields, '$.fieldName')` literal that pinned the key format by accident)
+- ADR `0017`, Schema Registry as Coordination Contract (repeats the same literal)
+- ADR `0016`, Field Type Change Lifecycle (the retype pipeline that rename mirrors, and the other lifecycle that the one-lifecycle rule keeps apart from it)
