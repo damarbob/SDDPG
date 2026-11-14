@@ -1,6 +1,6 @@
 # 0037 - Field Deletion Lifecycle
 
-**Status:** Proposed
+**Status:** Accepted
 **Created:** 2026-08-24
 
 ## Context
