@@ -51,4 +51,6 @@ Because ADRs are the authoritative source of truth and the Architecture Blueprin
 - The Architecture Blueprint §1.2 "every daemon sweep carries a `tenant_id` predicate" invariant now has one named exception. Readers must consult this ADR to understand why the Liberator is exempt.
 - The exemption is contingent on single-owner slot columns. **Any future change that lets a single `(page_id, slot_column)` hold data for more than one tenant** (e.g., a cross-tenant page-packing scheme) would reintroduce data-bleed risk during sweep and MUST revisit this ADR and restore a tenant-scoping mechanism.
 
+  > **Note 2026-11-29 by ADR [`0060`](0060-slot-columns-stay-single-owner-across-tenants.md):** that ADR measures the cross-tenant case this bullet warns about and leaves columns single-owner, so this exemption stands.
+
 **References:** ADR [`0009`](0009-tombstone-based-slot-eviction.md) (refined here), ADR [`0017`](0017-schema-registry-as-coordination-contract.md) (registry as coordination contract; the slot-assignment uniqueness and `field_id` nullability invariants this decision relies on).
