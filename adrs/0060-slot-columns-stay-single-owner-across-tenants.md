@@ -117,7 +117,7 @@ All figures come from a throwaway database on a harness kept outside this reposi
 | Reads, data larger than memory | 256 MB buffer pool, 8 pairs | The large tenant took 184 ms against 2,553 ms for `category in` two values, and 12.7 ms against 111 ms for `name prefix`, which sharing planned as a full table scan. Small tenants took 9 to 21% longer with a page table each. |
 | Writes | 400,000 entries | Ratio 0.93 to 1.08, except one bulk write on a small tenant at 0.74 (2.18 at 40,000 entries, not explained). |
 | Disk | 400,000 entries over 100 tenants | 1,739 MB against 902 MB after loading, and 1,486 MB against 870 MB after rebuilding every table. With `innodb_file_per_table` off both grew the shared file by 896 MB. |
-| Daemons running | 20 tenants, three daemons as processes, MySQL 8.0.13 | 18 of 20 tenants on one page, 21 pages, 240 paired queries matching. A second run gave the same layout. |
+| Daemons running | 20 tenants, three daemons as processes, MySQL 8.0.13 and 8.0.46 | 18 of 20 tenants on one page, 21 pages, 240 paired queries matching. The layout was the same in all three runs, two on 8.0.13 and one on 8.0.46. |
 
 The larger-than-memory result is one configuration on one engine, and the `category in` gap was not traced. Not measured: the sweep under sharing, concurrent writers, MariaDB, tenants whose models differ (where sharing would pack worse), more than 100 tenants with loaded data, and the cost of building the redesign.
 
