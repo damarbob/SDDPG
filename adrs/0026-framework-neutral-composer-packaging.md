@@ -17,6 +17,9 @@ StarDust ships as a **framework-neutral Composer library**.
 - CLI commands run via a single `bin/stardust` entry point. The underlying console library (e.g., `symfony/console`) is implementation detail and not part of this decision; what is normative is the binary's path and command surface (`bin/stardust watcher`, `bin/stardust reconciler`, `bin/stardust liberator`, `bin/stardust chronicler`, plus operator commands such as `bin/stardust reconciler:dlq:replay` and `bin/stardust backfill`).
 - Command syntax in earlier blueprints, the glossary, the schema reference, and any prior ADR (notably [ADR 0018](0018-reconciler-poison-pill-semantics.md)) that uses `php spark stardust:<command>` is superseded by `bin/stardust <command>`. Earlier ADRs are not amended in place per the append-only convention; this ADR is the supersession marker for the CLI-syntax convention.
 - Framework-specific service providers — e.g., a CodeIgniter 4 adapter that registers `bin/stardust` commands as `spark` commands and binds the engine into `Config\Services` — are opt-in. They live as adapters within the StarDust monorepo or as separate companion packages, never as core dependencies. The first such adapter is expected to be the CI4 one consumed by StarGate.
+
+  > **Amendment proposed 2026-12-16 by ADR [`0061`](0061-the-laravel-adapter-comes-first.md):** the first adapter would be for Laravel, in a separate repository, with the CodeIgniter 4 adapter after it. 0061 also records the rules every adapter follows. This item stands until that ADR is accepted.
+
 - Driver resolution for the search-driver adapter pattern (see [`blueprints/search_driver_adapter.md`](../blueprints/search_driver_adapter.md)) is performed via the engine's public construction API — concretely, a Config-object field accepted at engine instantiation — not via a framework-specific service container. The exact field shape is implementation detail; the architectural commitment is that no framework container is required to select a driver.
 
 ## Consequences
@@ -32,6 +35,8 @@ StarDust ships as a **framework-neutral Composer library**.
 
 - The engine must ship its own thin query layer (for the bounded read path, schema-registry queries, idempotent upserts), CLI bootstrap, and migration runner — each previously available "for free" had CI4 been an accepted dependency. Implementation detail of these layers is left to the implementer; the architectural commitment is that none of them introduce new framework coupling.
 - Framework integrations (CI4 first; others if consumers materialize) require small adapter packages or sub-packages. Each adapter is small but adds maintenance surface.
+
+  > **Amendment proposed 2026-12-16 by ADR [`0061`](0061-the-laravel-adapter-comes-first.md):** Laravel would come first and CodeIgniter 4 second. This item stands until that ADR is accepted.
 
 **Trade-offs:**
 
