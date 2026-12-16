@@ -54,7 +54,7 @@ A rollback keeps the tables, because they hold entries the host cannot rebuild. 
 
 ### 3. The daemons are processes, not jobs
 
-The Watcher, Reconciler, Liberator and Chronicler each hold a pid file guard and loop until told to stop. A queued job is the opposite shape. It runs once, can run twice at the same time on two workers, and is retried by the queue after a timeout. So an adapter never dispatches a daemon to a queue.
+The Watcher, Reconciler, Liberator and Chronicler each loop until told to stop, and the Watcher also holds a pid file guard. A queued job is the opposite shape. It runs once, can run twice at the same time on two workers, and is retried by the queue after a timeout. So an adapter never dispatches a daemon to a queue.
 
 An adapter offers two modes, chosen in configuration.
 
@@ -63,7 +63,9 @@ An adapter offers two modes, chosen in configuration.
 | `scheduler` | The Laravel scheduler runs `stardust:tick` every minute, without overlapping and on one server. This is the bounded combined run of ADR [`0048`](0048-bounded-combined-tick-for-cron-driven-hosting.md), for hosts that only have cron. |
 | `daemons` | The operator runs each daemon under Supervisor or systemd. The adapter schedules nothing. |
 
-A third value, `none`, schedules nothing either, for tests and for hosts that drive the tick themselves. The daemon commands for the `daemons` mode wait for a public entry point in the engine that starts one daemon by name, because the guard and the loop are internal classes today.
+A third value, `none`, schedules nothing either, for tests and for hosts that drive the tick themselves.
+
+The engine starts a daemon by name through `StarDust::runDaemon()`, which holds the wiring `bin/stardust` used to carry inline: the Watcher's pid file guard, each daemon's poll interval and the Chronicler's shared shutdown signal. `StarDust::DAEMONS` lists the four names. The CLI and the adapter's `stardust:watcher`, `stardust:reconciler`, `stardust:liberator` and `stardust:chronicler` all call it, so an adapter never rebuilds the guard or the loop. The adapter's commands refuse to start outside the `daemons` mode, because a running Watcher holds the lock the tick takes and would stop every scheduled tick.
 
 ### 4. The engine has its own connection
 
