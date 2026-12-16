@@ -17,7 +17,7 @@ This pattern is mandatory for the native read path. Cross-page queries and compl
 
 > **Narrowed 2026-10-26 by ADR [`0056`](0056-filtered-default-order-reads-drive-from-a-full-width-equality-leaf.md):** the 0041 note above holds for an unfiltered read. A filtered read in the default ordering is not bounded either when the filter matches a few percent of a tenant, because MySQL reads the whole match set and sorts it to find one page (measured: 10 161 rows touched for a 5% integer equality on 200 000 rows, MySQL 8.0.46). 0056 restores bounded discovery for an equality on an integer, numeric or datetime slot, and records the filters that stay unbounded.
 
-> **Narrowing proposed 2026-12-16 by ADR [`0062`](0062-filters-compile-to-an-entry-id-subquery-for-host-queries.md):** a host query that places the engine's entry id subquery inside its own `WHERE` would be outside this rule, and the host would own its cost. Every read the engine runs itself stays two bounded queries. This item stands until that ADR is accepted.
+> **Narrowed 2026-12-16 by ADR [`0062`](0062-filters-compile-to-an-entry-id-subquery-for-host-queries.md):** a host query that places the engine's entry id subquery inside its own `WHERE` is outside this rule, and the host owns its cost. Every read the engine runs itself stays two bounded queries.
 
 ## Consequences
 

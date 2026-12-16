@@ -1,6 +1,6 @@
 # 0062 - Filters Compile to an Entry Id Subquery for Host Queries
 
-**Status:** Proposed
+**Status:** Accepted
 **Created:** 2026-12-16
 
 ## Overview
@@ -80,6 +80,8 @@ The fragment names StarDust tables, so the host query must run on a connection t
 ### 6. Acceptance needs a measurement
 
 This ADR stays Proposed until a test on MySQL 8.0 and MariaDB 10.11 shows, through `EXPLAIN`, that a host query of the form `SELECT ... FROM products WHERE entry_id IN (fragment) ORDER BY products.id LIMIT 20` uses the slot index for an equality leaf and does not scan the slot page. If the planner materialises the subquery without the index, the Decision changes before acceptance, for example to an `EXISTS` form that drives from the host row.
+
+Both servers met it on 2026-12-16, as Decision 7 records, so the ADR is accepted.
 
 ### 7. Measured on MySQL 8.0 and MariaDB 10.11
 
