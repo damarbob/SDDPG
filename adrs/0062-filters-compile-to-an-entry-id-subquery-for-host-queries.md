@@ -44,13 +44,15 @@ The Laravel adapter of ADR [`0061`](0061-the-laravel-adapter-comes-first.md) is 
 
 ### 1. A public method returns the fragment
 
-The engine gains one public method on `StarDust`, `entryIdSubquery(int $tenantId, int $modelId, FilterNode $filter): SqlFragment`. The fragment holds SQL text and a list of bound values in order. Its SQL selects one column, `entry_data.id`, and has no `ORDER BY`, no `LIMIT` and no cursor, because the host query sets its own order and size.
+The engine gains one public method on `StarDust`, `entryIdSubquery(int $tenantId, int $modelId, ?FilterNode $filter): SqlFragment`. The fragment holds SQL text and a list of bound values in order. A null filter selects every live entry of the model. Its SQL selects one column, `entry_data.id`, and has no `ORDER BY`, no `LIMIT` and no cursor, because the host query sets its own order and size.
 
-It is a subquery to place inside the host's own `WHERE ... IN (...)` or `WHERE EXISTS (...)`, never a list of ids, so the matching set never travels to PHP.
+It is a subquery to place inside the host's own `WHERE ... IN (...)`, never a list of ids, so the matching set never travels to PHP. It is not correlated with the host row, so it does not belong inside `WHERE EXISTS (...)`, where any match would let every host row through.
 
 ### 2. The same rules as a read
 
-The method runs the same pre-flight as a read. A filter on an unknown, non-filterable, backfilling, tombstoned or unmapped field throws the same typed exception, before any SQL is built (ADR [`0004`](0004-fail-fast-on-unindexed-filters.md)). The filter limits on depth, nodes and `IN` size apply unchanged. The fragment carries the tenant predicate and excludes soft-deleted entries, exactly as the probe does.
+The method runs the same pre-flight as a read. A filter on an unknown, non-filterable, backfilling, tombstoned or unmapped field throws the same typed exception, before any SQL is built (ADR [`0004`](0004-fail-fast-on-unindexed-filters.md)). The filter limits on depth, nodes and `IN` size apply unchanged. The fragment carries the tenant predicate and excludes soft-deleted entries, exactly as the probe does. A model being deleted reads as empty, as it does for every other read (ADR [`0038`](0038-model-deletion-lifecycle.md)), so its fragment matches nothing.
+
+The fragment always reads the MySQL slot pages, so pre-flight checks it against the built-in driver's capabilities, even when the installation configured another search driver for its own reads.
 
 ### 3. A stale fragment matches nothing
 
@@ -78,11 +80,26 @@ The fragment names StarDust tables, so the host query must run on a connection t
 
 This ADR stays Proposed until a test on MySQL 8.0 and MariaDB 10.11 shows, through `EXPLAIN`, that a host query of the form `SELECT ... FROM products WHERE entry_id IN (fragment) ORDER BY products.id LIMIT 20` uses the slot index for an equality leaf and does not scan the slot page. If the planner materialises the subquery without the index, the Decision changes before acceptance, for example to an `EXISTS` form that drives from the host row.
 
+### 7. Measured on MySQL 8.0
+
+The MySQL half of Decision 6 was measured on 2026-12-16, on MySQL 8.0.46 in a development container, with 20 000 entries of one model on one slot page and one host row per entry. Integer values repeat every 100 entries and string values every 50. Each query was the host query of Decision 6, run 20 times after `ANALYZE TABLE`. The times are from one container and only show the order of magnitude.
+
+| When the filter is | Then MySQL drives from | Rows the plan estimates | Average time |
+| --- | --- | --- | --- |
+| an integer equality, matching 1% | the slot index on the integer column | 200 | 1.2 ms |
+| a string equality and an integer range, matching nothing | the slot index on the string column | 400 | 0.8 ms |
+| an integer range matching 90% | the model's entries, through `ix_entry_data_tenant_model` | 9 983 | 56 ms |
+| an `or` holding a `not`, matching most entries | the model's entries, through `ix_entry_data_tenant_model` | 9 983 | 77 ms |
+
+In every case MySQL turns the `IN` into a semi-join, evaluates the version check once as a constant subquery, and reaches the host rows through their `entry_id` index. In every case it also sorts the whole match set before it applies `LIMIT 20`.
+
+So the slot index is used for a selective equality, which is what Decision 6 asks. A broad filter reads and sorts every match, and its cost grows with the match set, as Decision 4 expects. MariaDB 10.11 is not measured yet, so the ADR stays Proposed.
+
 ## Consequences
 
 - A host can filter its own rows by StarDust fields in one query, with no id lists in PHP.
 - The safety rules of ADR `0004` and ADR `0009` carry over to SQL the engine does not run itself.
-- A host query using a fragment can be slow on a large match set, and that cost is the host's. The documentation says so.
+- A host query using a fragment can be slow on a large match set, and that cost is the host's. The documentation says so. Decision 7 shows the cost growing with the match set on MySQL.
 - The engine gains one public method and has to keep its fragment shape stable across releases, which is new surface to maintain.
 - A stored fragment empties on any registry change, which can surprise a host that caches one. Compiling per query avoids it.
 
@@ -105,4 +122,5 @@ It is smaller, but a stored fragment would read a reassigned slot after a sweep,
 - ADR `0004`, whose pre-flight the fragment runs.
 - ADR `0005`, whose bounded discovery this ADR would narrow for host queries.
 - ADR `0009`, the reassignment that Decision 3 guards against.
+- ADR `0038`, whose model deletion makes a fragment match nothing.
 - ADR `0061`, the adapter that consumes the fragment.
