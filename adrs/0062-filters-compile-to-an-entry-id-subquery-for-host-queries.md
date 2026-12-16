@@ -81,7 +81,7 @@ The fragment names StarDust tables, so the host query must run on a connection t
 
 This ADR stays Proposed until a test on MySQL 8.0 and MariaDB 10.11 shows, through `EXPLAIN`, that a host query of the form `SELECT ... FROM products WHERE entry_id IN (fragment) ORDER BY products.id LIMIT 20` uses the slot index for an equality leaf and does not scan the slot page. If the planner materialises the subquery without the index, the Decision changes before acceptance, for example to an `EXISTS` form that drives from the host row.
 
-### 7. Measured on MySQL 8.0
+### 7. Measured on MySQL 8.0 and MariaDB 10.11
 
 The MySQL half of Decision 6 was measured on 2026-12-16, on MySQL 8.0.46 in a development container, with 20 000 entries of one model on one slot page and one host row per entry. Integer values repeat every 100 entries and string values every 50. Each query was the host query of Decision 6, run 20 times after `ANALYZE TABLE`. The times are from one container and only show the order of magnitude.
 
@@ -94,7 +94,31 @@ The MySQL half of Decision 6 was measured on 2026-12-16, on MySQL 8.0.46 in a de
 
 In every case MySQL turns the `IN` into a semi-join, evaluates the version check once as a constant subquery, and reaches the host rows through their `entry_id` index. In every case it also sorts the whole match set before it applies `LIMIT 20`.
 
-So the slot index is used for a selective equality, which is what Decision 6 asks. A broad filter reads and sorts every match, and its cost grows with the match set, as Decision 4 expects. MariaDB 10.11 is not measured yet, so the ADR stays Proposed.
+So the slot index is used for a selective equality, which is what Decision 6 asks. A broad filter reads and sorts every match, and its cost grows with the match set, as Decision 4 expects.
+
+The MariaDB half was measured on the same day, on MariaDB 10.11.14 with its default optimizer switches, with the same data and the same host query, over three separate seedings.
+
+| When the filter is | Then MariaDB drives from | Rows MariaDB read | Average time |
+| --- | --- | --- | --- |
+| an integer equality, matching 1% | the slot index on the integer column | 200 slot rows | 0.9 to 1.1 ms |
+| a string equality and an integer range, matching nothing | the slot index on the string column | 400 slot rows | 0.8 to 0.9 ms |
+| an integer range matching 90% | a range on the slot index on the integer column | 18 000 slot rows | 48 to 52 ms |
+| an `or` holding a `not`, matching about 95% | the host table's primary key, in order | 21 host rows | 0.3 to 0.4 ms |
+| an `or` of two equalities, matching 2% | the host table's primary key, in order | 909 host rows | 3.1 to 3.3 ms |
+| an `or` holding a `not` under an `and`, matching 2% | the host table's primary key, in order | 909 host rows | 3.1 to 3.3 ms |
+| an `or` of two equalities, matching nothing | the host table's primary key, in order | 20 000 host rows | 58 ms |
+
+For an equality, an `and` and a range, MariaDB turns the `IN` into a semi-join, as MySQL does, evaluates the version check once, and collects and sorts every match before `LIMIT 20`. For the broad range it reads the slot index where MySQL reads the model's entries, and the time is close.
+
+An `or` differs. The compiler writes it as one correlated `EXISTS` per leaf, and MariaDB does not flatten those into a semi-join. It walks the host rows by primary key in the host's order, checks each row's leaves by primary key, and stops at `LIMIT 20`. It reads about 20 host rows divided by the match rate, so an `or` that matches most entries is cheap and one that matches few or none reads most or all of the host table. It never scans a slot page.
+
+So on both servers an equality reads its slot index and does not scan the slot page, which is what Decision 6 asks. The cost of any other filter differs by server:
+
+- On both, a broad range reads and sorts every match, so its cost grows with the match set.
+- On MySQL, an `or` does the same.
+- On MariaDB, an `or` walks the host rows and stops at the host's `LIMIT`, so it is cheap when most entries match and grows with the host table when few or none match.
+
+Neither is a correctness problem, and Decision 4 already gives the host this cost. The whole engine suite, 1 436 tests, passed on MariaDB 10.11.14 with PHPUnit 10.5 on the same day.
 
 ### 8. A plan option for broad filters
 
