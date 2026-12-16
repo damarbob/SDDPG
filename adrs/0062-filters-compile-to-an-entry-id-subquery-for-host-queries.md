@@ -29,7 +29,7 @@ Accepting this ADR means accepting that
 - a fragment compiled against an old schema version matches nothing, so it can never read a slot that was reassigned (Decision 3)
 - a host query using a fragment is outside the bounded discovery of ADR [`0005`](0005-two-query-bounded-read-path.md), and the host owns its cost (Decision 4)
 - the ADR is accepted only after a measured `EXPLAIN` shows the fragment's slot index in use inside a host query (Decision 6)
-- the host can ask for a fragment that turns MySQL's semi-join off, for a broad filter in a host query with an indexed order and a `LIMIT` (Decision 8)
+- the host can ask for a fragment that turns MySQL's semi-join off, for a broad filter in a host query with an indexed order and a `LIMIT`, and MariaDB ignores that request (Decision 8)
 
 ## Context
 
@@ -144,7 +144,9 @@ The engine cannot see the host query, so it does not choose the plan. A selectiv
 
 Two other hints were tried. `SUBQUERY(INTOEXISTS)` forces the check through the primary key for every host row, and with a selective filter that read the whole host table, 16 to 20 ms in the same cases. Putting `SUBQUERY(INTOEXISTS)` after `NO_SEMIJOIN()` changed nothing: the plans and times stayed those of `NO_SEMIJOIN()` alone.
 
-The hint is a MySQL comment. MariaDB is not measured, so whether it ignores the hint or reads it is still open, and the Decision 6 measurement on MariaDB covers both plans.
+The hint is MySQL syntax. MariaDB 10.11 has no optimizer hints of this form and reads it as a plain comment. Measured on MariaDB 10.11.14 on the same day, over two seedings, `HostDrives` gave the same plan as `Optimizer` in every case of Decision 7, table by table and index by index, the same host rows, and the same times within noise. So passing it on MariaDB is safe and does nothing. On MariaDB an `or` already gets the host-driven plan that `HostDrives` gives on MySQL, and a broad range keeps the sorted semi-join whatever the plan says, so its cost stays the host's, as Decision 4 says.
+
+MariaDB's nearest switch, `optimizer_switch='semijoin=off'` for the statement, was tried and not adopted. It builds the whole set of matching ids before walking the host rows. That helped the broad range (51 ms to 22 ms) and an `or` matching nothing (47 ms to 12 ms), and cost 5 to 100 times more in every other case, so it is no better default, and the engine does not set a server switch for the host. MariaDB versions after 10.11 were not checked.
 
 ## Consequences
 
